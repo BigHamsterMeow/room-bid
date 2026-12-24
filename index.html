@@ -187,6 +187,8 @@ hr{border:0;border-top:1px solid rgba(130,30,66,.1);margin:12px 0}
 
 #askb{position:absolute;left:12px;right:12px;top:calc(var(--st) + 62px);z-index:66;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 16px;border-radius:18px;background:#4a0d26;color:#fff;font-size:14px;line-height:1.4;box-shadow:0 8px 24px rgba(52,8,28,.3)}#askb[hidden]{display:none}#askb span{flex:1;min-width:0;overflow-wrap:anywhere}#askb button{min-width:52px;min-height:44px;border-radius:14px;background:rgba(255,255,255,.14);color:#fff;font-weight:700}#askb button[data-y]{background:#ffcf4a;color:#4a0d26}
 .phone[data-s=bid] #askb:not([hidden])~#toast{top:calc(var(--st) + 134px)}
+.btn.two{flex-direction:column;gap:0;line-height:1.35;min-height:60px;border-radius:30px}.btn.two small{font-size:12.5px;font-weight:500;opacity:.86}
+.seen{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:10px;min-height:64px;color:var(--grn);text-align:left;line-height:1.4}.seen>svg{flex:none}.seen>div{min-width:0}.seen b{display:block;font-size:16px;overflow-wrap:anywhere}.seen span{font-size:13.5px;color:var(--mut)}
 </style>
 <!-- 連線設定；沒有 config.js 就是單機試玩。claude.ai 裡的頁面連不到外面，不載入 -->
 <script>if(/^https?:$/.test(location.protocol)&&!/claude/.test(location.hostname))document.write('<script src="config.js?t='+Math.floor(Date.now()/6e4)+'"><\/script>')</script>
@@ -620,7 +622,7 @@ class Local {
     this.ph = s.phase; this.push();
   }
 }
-const VER = '3.3（2026/12/24）';
+const VER = '3.4（2026/12/24）';
 /* ---------- 畫面狀態 ---------- */
 const A = { scr: null, V: null, net: null, on: new Set(), sub: false, watch: false, step: 0, edit: false, slots: null, lot: null, amt: {}, sold: new Set(), q: [], open: {}, code: '', info: null };
 const F = Object.assign({ total: 57213, people: 8, split: 'room', mode: 'open', pay: 'second', step: 50, so: 20, ss: 60, cap: 50, name: '', heads: 2, rooms: [1, 2, 3, 4, 5].map(() => ({ n: '', d: '', p: 0, fix: false })) }, LS.j('rb_form') || {});
@@ -745,12 +747,12 @@ const SCR = {
   ready: { h: () => `${head('第 ' + A.V.round + ' 輪', 'leave', helpB)}<div class="bd" id="y-bd"></div><div class="ft" id="y-ft"></div>`,
     u() {
       const V = A.V, L = V.lots.filter(l => l.r === V.round), D = V.direct.filter(d => d.r === V.round), P = V.lots.filter(l => l.r === V.round - 1), m = me(); let k = 0;
-      const mine = m && m.room != null ? `<div class="card row pop" style="--i:0">${scene(m.room, 'th')}<div class="sp"><div class="mut">你已經有房了</div><b>${esc(rm(m.room).n)}</b></div><span class="tag g">${ic('check', 14)}入住</span></div>` : '';
-      put('#y-bd', `${P.length ? `<div class="card pop" style="--i:0"><div class="mut" style="margin-bottom:2px">上一輪成交</div>${P.map(l => `<div class="ln">${scene(l.room, 'th')}<div class="sp"><b>${esc(U(l.win).n)}</b><span class="mut">${esc(rm(l.room).n)}・${l.paid ? '加價 ' + num(l.paid) : l.how === 'lot' ? '抽籤決定' : '沒加價'}</span></div><button class="lk" data-a="sold" data-v="${l.id}">看過程</button></div>`).join('')}</div>` : mine}
+      const mine = m && m.room != null ? `<div class="card row pop" style="--i:0">${scene(m.room, 'th')}<div class="sp"><div class="mut">你已經有房了</div><b>${esc(rm(m.room).n)}</b><div class="mut">接下來不用再出價，看他們搶就好</div></div><span class="tag g">${ic('check', 14)}入住</span></div>` : '';
+      put('#y-bd', `${mine}${P.length ? `<div class="card pop" style="--i:0"><div class="mut" style="margin-bottom:2px">上一輪成交</div>${P.map(l => `<div class="ln">${scene(l.room, 'th')}<div class="sp"><b>${esc(U(l.win).n)}</b><span class="mut">${esc(rm(l.room).n)}・${l.paid ? '加價 ' + num(l.paid) : l.how === 'lot' ? '抽籤決定' : '沒加價'}</span></div><button class="lk" data-a="sold" data-v="${l.id}">看過程</button></div>`).join('')}</div>` : ''}
         <div class="big" style="margin:8px 4px 12px">${L.length > 1 ? L.length + ' 間房有人搶' : '有一間房撞上了'}</div>
         ${L.map(l => `<div class="vs pop" style="--i:${++k}">${scene(l.room)}<div class="c"><div class="row"><h3 class="sp">${esc(rm(l.room).n)}</h3>${m && l.who.includes(m.id) ? '<span class="tag">你在這場</span>' : ''}</div><div style="font-size:13.5px">${byHead() ? '' : '原價 ' + num(rm(l.room).p) + '・'}${l.who.length} 組想要</div><div class="vsr">${l.who.map(id => `<div>${av(U(id), 50)}<span>${esc(U(id).n)}</span></div>`).join('')}</div></div></div>`).join('')}
         ${D.length ? `<div class="card pop" style="--i:${++k}"><div class="mut" style="margin-bottom:2px">沒人搶，直接入住</div>${D.map(d => `<div class="ln">${av(U(d.u), 42)}<div class="sp"><b>${esc(U(d.u).n)}</b><span class="mut">${esc(rm(d.room).n)}</span></div>${scene(d.room, 'th')}</div>`).join('')}</div>` : ''}`);
-      put('#y-ft', boss() ? `<button class="btn" data-a="go">${V.cfg.mode === 'open' ? '開始喊價' : '開始出價'}</button>` : wait('等房主開始'));
+      put('#y-ft', boss() ? mine ? `<button class="btn two" data-a="go">讓其他人開始搶<small>你已經有房，不用出價</small></button>` : `<button class="btn" data-a="go">${V.cfg.mode === 'open' ? '開始喊價' : '開始出價'}</button>` : wait(mine ? '你已經有房，等房主讓其他人開始' : '等房主開始'));
     } },
 
   bid: { c: 'sky', h: () => `<div class="hd"><button class="ib" data-a="leave" aria-label="返回">${ic('back')}</button><h1>第 ${A.V.round} 輪</h1><span id="b-ps"></span>${helpB}</div><div class="bidw" id="b-w"></div>`, m() { A.lot = null; }, u() { drawBid(); } },
@@ -838,7 +840,10 @@ function drawBid() {
 }
 function actH(l, inn, pre, live) {
   const V = A.V, m = me(), st = V.cfg.step;
-  if (!inn || !live) return `<div class="sp">${wait(m && m.room != null ? '你住 ' + rm(m.room).n + '，看別人搶' : V.me ? '等這輪結束，換你搶下一個志願' : '觀戰中')}</div>`;
+  if (m && m.room != null) return `<div class="seen">${ic('check', 20)}<div><b>你已經住進 ${esc(rm(m.room).n)}</b><span>不用再出價，看他們搶就好</span></div></div>`;
+  if (!inn || !live) { // 切去看別間，但自己那間還在搶：給一顆按鈕回去
+    const mine = m && V.lots.find(x => x.st === 'live' && x.who.includes(m.id)); if (mine) return `<button class="btn" data-a="tab" data-v="${mine.id}">回到你這場<small>${esc(rm(mine.room).n)} 還在搶</small></button>`;
+    return `<div class="sp">${wait(m ? '等這輪結束，再搶下一個志願' : '觀戰中')}</div>`; }
   if (V.paused != null) return '<button class="btn" disabled>房主暫停中</button>';
   if (pre) return '<button class="btn" disabled>準備</button>';
   if (l.lead === V.me.id) return '<button class="btn me" disabled>你領先中<small>等別人放手或時間到</small></button>';
