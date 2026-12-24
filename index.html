@@ -189,6 +189,7 @@ hr{border:0;border-top:1px solid rgba(130,30,66,.1);margin:12px 0}
 .phone[data-s=bid] #askb:not([hidden])~#toast{top:calc(var(--st) + 134px)}
 .btn.two{flex-direction:column;gap:0;line-height:1.35;min-height:60px;border-radius:30px}.btn.two small{font-size:12.5px;font-weight:500;opacity:.86}
 .seen{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;gap:10px;min-height:64px;color:var(--grn);text-align:left;line-height:1.4}.seen>svg{flex:none}.seen>div{min-width:0}.seen b{display:block;font-size:16px;overflow-wrap:anywhere}.seen span{font-size:13.5px;color:var(--mut)}
+.gv{display:flex;align-items:center;gap:8px;min-height:52px;padding:7px 0}.gv+.gv{border-top:1px solid rgba(130,30,66,.09)}.gw{flex:1 1 0;min-width:0;display:flex;align-items:center;gap:7px}.gw b{min-width:0;font-size:15px;line-height:1.3;overflow-wrap:anywhere}.gw .av{flex:none}.gv .ar{flex:none;font-size:13px;color:var(--mut)}.gv>.n{flex:none;font-size:18px;min-width:58px;text-align:right}.gv.me{background:#ffefc4;margin:0 -10px;padding:7px 10px;border-radius:14px;border-color:transparent}
 </style>
 <!-- 連線設定；沒有 config.js 就是單機試玩。claude.ai 裡的頁面連不到外面，不載入 -->
 <script>if(/^https?:$/.test(location.protocol)&&!/claude/.test(location.hostname))document.write('<script src="config.js?t='+Math.floor(Date.now()/6e4)+'"><\/script>')</script>
@@ -428,7 +429,21 @@ const RB = (() => {
   /* 如果現在就結標，這場的錢會怎麼分 */
   function preview(l) { const lose = l.who.filter(id => id !== l.lead); return split(l.top, lose, lose.map(id => l.amt[id] || 0)); }
 
-  return { PREP, split, share, even, text, checkCfg, create, join, act, tick, view, settle, preview, heads, limit, nextRound, closeLot };
+  /* 最後誰轉給誰：基本費用大家已經先付，只算要互相補的錢。
+     pre 先付的：原價都一樣（或按人頭）就是自己那份；每間原價不同時，競標前還不知道住哪間，所以用每組平均算，差價一起補。
+     due 還要付的（負的是會收到），全部加起來一定是 0；give 是互相抵銷後的轉帳，最多「組數 − 1」筆 */
+  function owe(v) {
+    const R = settle(v), P = v.rooms.map(r => r.p), same = v.cfg.split === 'head' || Math.max(...P) - Math.min(...P) <= 1;
+    const av = even(v.cfg.total, P.length), ex = share(av.slice(R.length).reduce((a, b) => a + b, 0), v.units.map(u => u.h));
+    const due = R.map((x, i) => { const pre = same ? x.base + x.empty : av[i] + ex[i]; return { id: x.id, pre, due: x.net - pre }; });
+    const L = due.filter(x => x.due > 0).map(x => ({ id: x.id, n: x.due })), G = due.filter(x => x.due < 0).map(x => ({ id: x.id, n: -x.due })), give = [];
+    const pay = (a, b) => { const n = Math.min(a.n, b.n); give.push({ from: a.id, to: b.id, amt: n }); a.n -= n; b.n -= n; };
+    L.forEach(a => { const b = G.find(x => x.n && x.n === a.n); if (b) pay(a, b); }); // 金額剛好一樣的先配對
+    for (;;) { const f = X => X.filter(x => x.n).sort((x, y) => y.n - x.n || x.id - y.id)[0], a = f(L), b = f(G); if (!a || !b) break; pay(a, b); }
+    give.sort((x, y) => x.from - y.from || y.amt - x.amt || x.to - y.to);
+    return { same, due, give };
+  }
+  return { PREP, split, share, even, text, checkCfg, create, join, act, tick, view, settle, owe, preview, heads, limit, nextRound, closeLot };
 })();
 </script>
 <script>
@@ -622,7 +637,7 @@ class Local {
     this.ph = s.phase; this.push();
   }
 }
-const VER = '3.4（2026/12/24）';
+const VER = '3.5（2026/12/24）';
 /* ---------- 畫面狀態 ---------- */
 const A = { scr: null, V: null, net: null, on: new Set(), sub: false, watch: false, step: 0, edit: false, slots: null, lot: null, amt: {}, sold: new Set(), q: [], open: {}, code: '', info: null };
 const F = Object.assign({ total: 57213, people: 8, split: 'room', mode: 'open', pay: 'second', step: 50, so: 20, ss: 60, cap: 50, name: '', heads: 2, rooms: [1, 2, 3, 4, 5].map(() => ({ n: '', d: '', p: 0, fix: false })) }, LS.j('rb_form') || {});
@@ -759,14 +774,17 @@ const SCR = {
 
   done: { h: () => `${head('分配完成', 'leave', helpB)}<div class="bd" id="d-bd"></div><div class="ft" id="d-ft"></div>`,
     u() {
-      const V = A.V, R = RB.settle(V), m = me(), by = byHead(), row = id => R.find(x => x.id === id), M = m && row(m.id), sum = R.reduce((a, x) => a + x.net, 0);
+      const V = A.V, R = RB.settle(V), O = RB.owe(V), m = me(), by = byHead(), due = id => O.due.find(x => x.id === id), M = m && due(m.id).due, sum = R.reduce((a, x) => a + x.net, 0);
       const free = V.rooms.map((r, i) => i).filter(i => !V.units.some(u => u.room === i));
-      const dl = x => `<dl><dt>${by ? '人頭費 × ' + U(x.id).h : '原價'}</dt><dd>${num(x.base)}</dd>${x.prem ? `<dt>搶房加價</dt><dd>+${num(x.prem)}</dd>` : ''}${x.comp ? `<dt>沒搶到的補償</dt><dd>−${num(x.comp)}</dd>` : ''}${x.empty ? `<dt>空房分攤</dt><dd>+${num(x.empty)}</dd>` : ''}<dt class="t">${x.net < 0 ? '不用付，可以收' : '應付'}</dt><dd class="t">${num(Math.abs(x.net))}</dd></dl>`;
+      const dl = x => `<dl><dt>${by ? '人頭費 × ' + U(x.id).h : '原價'}</dt><dd>${num(x.base)}</dd>${x.prem ? `<dt>搶房加價</dt><dd>+${num(x.prem)}</dd>` : ''}${x.comp ? `<dt>沒搶到的補償</dt><dd>−${num(x.comp)}</dd>` : ''}${x.empty ? `<dt>空房分攤</dt><dd>+${num(x.empty)}</dd>` : ''}<dt class="t">總共</dt><dd class="t">${num(x.net)}</dd><dt>已經先付</dt><dd>−${num(due(x.id).pre)}</dd><dt class="t">${due(x.id).due < 0 ? '會收到' : '還要給別人'}</dt><dd class="t">${num(Math.abs(due(x.id).due))}</dd></dl>`;
+      const who = id => `<span class="gw">${av(U(id), 34)}<b>${m && id === m.id ? '你' : esc(U(id).n)}</b></span>`;
+      const give = `<div class="card"><b>誰給誰多少</b>${O.give.length ? O.give.map(g => `<div class="gv ${m && (g.from === m.id || g.to === m.id) ? 'me' : ''}">${who(g.from)}<span class="ar">給</span>${who(g.to)}<b class="n">${num(g.amt)}</b></div>`).join('') + `<div class="mut" style="margin-top:8px">基本房價大家已經先付，這裡只算要互相補的錢。每場的補償已經互相抵銷，照這樣各轉一次就結清。${O.same ? '' : `每間原價不同，先付的用每組平均 ${num(O.due[0].pre)} 算，差價也一起補了。`}</div>` : '<div class="mut" style="margin-top:6px">沒有人加價，大家都不用再補錢。</div>'}</div>`;
       const list = [...R].sort((a, b) => U(a.id).room - U(b.id).room);
-      put('#d-bd', `${m ? `<div class="res">${scene(m.room)}<div class="c"><div class="row" style="align-items:flex-end"><div class="sp"><div style="font-size:14px">${m.h > 1 ? '你們住' : '你住'}</div><div class="big">${esc(rm(m.room).n)}</div></div><span class="tag">第 ${m.pick} 志願</span></div><hr style="border-color:rgba(255,255,255,.3)"><div class="row" style="align-items:flex-end"><div class="sp"><div style="font-size:14px">${M.net < 0 ? '不用付，可以收' : '應付'}</div><b class="p">${num(Math.abs(M.net))}</b></div>${m.h > 1 ? `<div style="text-align:right;font-size:14px">每人約<br><b style="font-size:19px" class="n">${num(Math.abs(M.net) / m.h)}</b></div>` : ''}</div></div></div>` : ''}
-        <div class="card" style="padding:4px 14px">${list.map(x => { const u = U(x.id); return `<div class="li ${A.open[x.id] ? 'open' : ''}"><button class="unit" data-a="open" data-v="${x.id}" aria-expanded="${!!A.open[x.id]}">${scene(u.room, 'th')}<span class="sp"><b>${esc(u.n)}</b><span class="mut">${esc(rm(u.room).n)}・第 ${u.pick} 志願</span></span><span class="m">${x.net < 0 ? '收 ' : ''}${num(Math.abs(x.net))}${u.h > 1 ? `<small>每人 ${num(Math.abs(x.net) / u.h)}</small>` : ''}</span><span class="cv">${ic('chev', 18)}</span></button><div class="ex"><div>${dl(x)}</div></div></div>`; }).join('')}</div>
-        ${free.length ? `<div class="card row">${scene(free[0], 'th')}<div class="sp"><b>${free.map(i => esc(rm(i).n)).join('、')} 空著</b><div class="mut">${by ? '費用已經算在人頭費裡' : '原價照人數平分給大家'}</div></div></div>` : ''}
-        <div class="card row"><div class="sp"><div class="mut">全部加起來</div><b class="n" style="font-size:18px">${num(sum)}</b></div><span class="tag ${sum === V.cfg.total ? 'g' : 'r'}">${sum === V.cfg.total ? ic('check', 14) + '等於總房價' : '和總房價不符'}</span></div>
+      put('#d-bd', `${m ? `<div class="res">${scene(m.room)}<div class="c"><div class="row" style="align-items:flex-end"><div class="sp"><div style="font-size:14px">${m.h > 1 ? '你們住' : '你住'}</div><div class="big">${esc(rm(m.room).n)}</div></div><span class="tag">第 ${m.pick} 志願</span></div><hr style="border-color:rgba(255,255,255,.3)"><div class="row" style="align-items:flex-end"><div class="sp"><div style="font-size:14px">${M < 0 ? (m.h > 1 ? '你們' : '你') + '會收到' : M ? (m.h > 1 ? '你們' : '你') + '還要給別人' : '基本房價以外'}</div><b class="p">${M ? num(Math.abs(M)) : '不用補錢'}</b></div>${M && m.h > 1 ? `<div style="text-align:right;font-size:14px">每人約<br><b style="font-size:19px" class="n">${num(Math.abs(M) / m.h)}</b></div>` : ''}</div></div></div>` : ''}
+        ${give}
+        <div class="card" style="padding:4px 14px">${list.map(x => { const u = U(x.id); return `<div class="li ${A.open[x.id] ? 'open' : ''}"><button class="unit" data-a="open" data-v="${x.id}" aria-expanded="${!!A.open[x.id]}">${scene(u.room, 'th')}<span class="sp"><b>${esc(u.n)}</b><span class="mut">${esc(rm(u.room).n)}・第 ${u.pick} 志願</span></span><span class="m">${due(x.id).due ? (due(x.id).due < 0 ? '收 ' : '給 ') + num(Math.abs(due(x.id).due)) : '不用補'}<small>總共 ${num(x.net)}</small></span><span class="cv">${ic('chev', 18)}</span></button><div class="ex"><div>${dl(x)}</div></div></div>`; }).join('')}</div>
+        ${free.length ? `<div class="card row">${scene(free[0], 'th')}<div class="sp"><b>${free.map(i => esc(rm(i).n)).join('、')} 空著</b><div class="mut">${by ? '費用已經算在人頭費裡' : '原價照人數平分，算在大家先付的基本房價裡'}</div></div></div>` : ''}
+        <div class="card row"><div class="sp"><div class="mut">大家的總共加起來</div><b class="n" style="font-size:18px">${num(sum)}</b></div><span class="tag ${sum === V.cfg.total ? 'g' : 'r'}">${sum === V.cfg.total ? ic('check', 14) + '等於總房價' : '和總房價不符'}</span></div>
         ${V.lots.length ? `<div class="card"><div class="mut" style="margin-bottom:2px">競標過程</div>${V.lots.map(l => `<div class="ln"><div class="sp"><b>${esc(rm(l.room).n)}</b><span class="mut">第 ${l.r} 輪・${esc(U(l.win).n)}${l.paid ? ' 加價 ' + num(l.paid) : l.how === 'lot' ? ' 抽中' : ''}</span></div><button class="lk" data-a="sold" data-v="${l.id}">看過程</button></div>`).join('')}</div>` : '<div class="mut ctr" style="margin-bottom:12px">大家的志願都沒撞到，不用競標。</div>'}`);
       put('#d-ft', `<div class="row"><button class="btn o" data-a="copy">${ic('copy', 19)}複製結果</button>${boss() ? '<button class="btn" data-a="again">再來一場</button>' : ''}</div>`);
     } }
@@ -1019,7 +1037,10 @@ const ACT = {
   sold(b) { const l = A.V.lots.find(x => x.id === +b.dataset.v); A.q = []; dlg(soldH(l), 'sold'); }, nextsold() { nextSold(); },
   open(b) { const k = b.dataset.v; A.open[k] = !A.open[k]; b.parentElement.classList.toggle('open', !!A.open[k]); b.setAttribute('aria-expanded', !!A.open[k]); $('#d-bd')._h = null; },
   again() { ask('再來一場？', '同一群人、同樣的設定，從大廳重新開始，這場的結果會清掉。', '再來一場', () => send('again')); },
-  copy() { const V = A.V, R = RB.settle(V); copyT(`房間競標結果（總房價 ${num(V.cfg.total)}）\n` + [...R].sort((a, b) => U(a.id).room - U(b.id).room).map(x => { const u = U(x.id); return `${rm(u.room).n}：${u.n}，${x.net < 0 ? '不用付，可以收' : '應付'} ${num(Math.abs(x.net))}${u.h > 1 ? `（每人約 ${num(Math.abs(x.net) / u.h)}）` : ''}`; }).join('\n') + `\n合計 ${num(R.reduce((a, x) => a + x.net, 0))}`, '結果複製好了'); },
+  copy() {
+    const V = A.V, R = RB.settle(V), O = RB.owe(V);
+    copyT(`房間競標結果\n` + [...R].sort((a, b) => U(a.id).room - U(b.id).room).map(x => `${rm(U(x.id).room).n}：${U(x.id).n}（總共 ${num(x.net)}）`).join('\n') + '\n\n' + (O.give.length ? '誰給誰多少（基本房價已經先付）\n' + O.give.map(g => `${U(g.from).n} 給 ${U(g.to).n}：${num(g.amt)}`).join('\n') : '大家都不用再補錢') + `\n\n總房價 ${num(R.reduce((a, x) => a + x.net, 0))}`, '結果複製好了');
+  },
   rules() {
     const c = A.V ? A.V.cfg : null, st = num(c ? c.step : F.step), o = !c || c.mode === 'open', s = !c || c.mode === 'sealed', p = c ? c.pay : 'second', L = ['每組先把房間從最想住排到最不想住，別人看不到。', '每一輪，大家搶自己還沒被拿走的最高志願。只有一組要，就直接入住；撞到了才競標。'];
     if (o) L.push(`公開喊價：從原價開始，每次加 ${st}，${c ? c.secs + ' 秒' : '時間到'}沒人再加就成交。`); if (s) L.push(`密封出價：各寫一個價，同時開標，最高的得標，${p === 'second' ? '只付第二高 +' + st : '付自己寫的價'}。一樣高就抽籤；時間到還沒封標，就用畫面上的金額。${c && c.cap ? '最多只能加 ' + num(lim()) + '。' : ''}`);
